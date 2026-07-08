@@ -10,6 +10,7 @@ using System.Linq;
 using Avalonia;
 using Avalonia.Animation.Easings;
 using Avalonia.Controls;
+using Avalonia.Controls.Documents;
 using Avalonia.Controls.Shapes;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -172,7 +173,9 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
 
                     foreach (var group in groups)
                     {
-                        // Iterate CharacterGuids in order to respect user-defined ordering
+                        // Iterate CharacterGuids in order to respect user-defined ordering.
+                        // A character in multiple groups is intentionally rendered once per
+                        // group it belongs to.
                         var groupChars = new List<Character>();
                         foreach (var guid in group.CharacterGuids)
                         {
@@ -185,13 +188,13 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                         foreach (var guid in group.CharacterGuids)
                             assignedGuids.Add(guid);
 
-                        BuildGroupSection(group.Name, groupChars, ref cardIndex);
+                        BuildGroupSection(group.Name, groupChars, ref cardIndex, group);
                     }
 
                     var ungrouped = characters.Where(c => !assignedGuids.Contains(c.Guid)).ToList();
                     if (ungrouped.Count > 0)
                     {
-                        BuildGroupSection("Ungrouped", ungrouped, ref cardIndex);
+                        BuildGroupSection("Ungrouped", ungrouped, ref cardIndex, group: null);
                     }
 
                     // Ghost card after the last group
@@ -224,7 +227,8 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             }
         }
 
-        private void BuildGroupSection(string groupName, List<Character> characters, ref int cardIndex)
+        private void BuildGroupSection(string groupName, List<Character> characters, ref int cardIndex,
+            CharacterGroupSettings? group)
         {
             bool isCollapsed = _collapsedGroups.Contains(groupName);
 
@@ -276,14 +280,36 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             divider.Children.Add(chevron);
             divider.Children.Add(label);
             divider.Children.Add(count);
+
+            // Reorder arrows — only for real groups. Ungrouped is always last, no controls.
+            if (group != null)
+            {
+                var groupList = Settings.CharacterGroups;
+                int idx = groupList.IndexOf(group);
+                var upBtn = BuildReorderButton("▲", "Move group up",
+                    enabled: idx > 0,
+                    onClick: () => MoveGroup(idx, -1));
+                var downBtn = BuildReorderButton("▼", "Move group down",
+                    enabled: idx >= 0 && idx < groupList.Count - 1,
+                    onClick: () => MoveGroup(idx, +1));
+                DockPanel.SetDock(downBtn, Dock.Right);
+                DockPanel.SetDock(upBtn, Dock.Right);
+                // Docked Right adds are reversed visually; add DOWN first so UP sits leftmost.
+                divider.Children.Add(downBtn);
+                divider.Children.Add(upBtn);
+            }
+
             divider.Children.Add(line);
 
             var wrap = BuildCardWrapPanel(characters, ref cardIndex);
             wrap.IsVisible = !isCollapsed;
 
-            // Click header to toggle collapse
-            divider.PointerPressed += (_, _) =>
+            // Click header (except reorder buttons) toggles collapse.
+            divider.PointerPressed += (_, e) =>
             {
+                if (e.Source is Control ctrl && ctrl.FindLogicalAncestorOfType<Button>() != null)
+                    return;
+
                 wrap.IsVisible = !wrap.IsVisible;
                 chevron.Text = wrap.IsVisible ? "\u25BC" : "\u25B6";
 
@@ -297,6 +323,54 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
 
             OverviewPanel.Children.Add(divider);
             OverviewPanel.Children.Add(wrap);
+        }
+
+        private Button BuildReorderButton(string glyph, string tooltip, bool enabled, Action onClick)
+        {
+            var btn = new Button
+            {
+                Content = glyph,
+                FontSize = FontScaleService.Small,
+                Padding = new Thickness(4, 0),
+                MinWidth = 20, MinHeight = 20,
+                Margin = new Thickness(2, 0, 0, 0),
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = enabled
+                    ? FindBrush("EveTextSecondaryBrush", Brushes.LightGray)
+                    : FindBrush("EveTextDisabledBrush", Brushes.DimGray),
+                IsEnabled = enabled,
+                VerticalAlignment = VerticalAlignment.Center,
+                Cursor = new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand),
+                [ToolTip.TipProperty] = tooltip
+            };
+            btn.Click += (_, e) =>
+            {
+                e.Handled = true;
+                onClick();
+            };
+            return btn;
+        }
+
+        private void MoveGroup(int index, int delta)
+        {
+            try
+            {
+                var groups = Settings.CharacterGroups;
+                int target = index + delta;
+                if (index < 0 || index >= groups.Count || target < 0 || target >= groups.Count)
+                    return;
+
+                var moved = groups[index];
+                groups.RemoveAt(index);
+                groups.Insert(target, moved);
+                Settings.Save();
+                LoadData();  // full rebuild — reorder shuffles section positions
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"MoveGroup error: {ex}");
+            }
         }
 
         private WrapPanel BuildCardWrapPanel(List<Character> characters, ref int cardIndex,
@@ -522,6 +596,18 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 Foreground = FindBrush("EveAccentPrimaryBrush", Brushes.Gold),
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
+
+            // Current in-game location — placed under the character name so it
+            // reads as "who and where" before the balance/SP data.
+            var locationText = new TextBlock
+            {
+                FontSize = FontScaleService.Small,
+                Foreground = FindBrush("EveTextSecondaryBrush", Brushes.LightGray),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Tag = "LocationText"
+            };
+            UpdateLocationText(locationText, character);
+            infoPanel.Children.Add(locationText);
 
             var iskText = new TextBlock
             {
@@ -891,6 +977,11 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 if (trainingBlock != null)
                     UpdateTrainingText(trainingBlock, character);
 
+                // Update location — refreshes as the ESI Location endpoint returns
+                var locationBlock = FindTaggedDescendant<TextBlock>(card, "LocationText");
+                if (locationBlock != null)
+                    UpdateLocationText(locationBlock, character);
+
                 // Update ESI status
                 UpdateEsiStatus(card, character);
             }
@@ -1257,6 +1348,71 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 textBlock.Text = Loc.Get("Status.Paused");
                 textBlock.Foreground = Brushes.Gray;
             }
+        }
+
+        /// <summary>
+        /// Sets the card's location label to "System (Sec)" with the sec value
+        /// coloured to match EVE's official security-status palette. The system
+        /// name and parentheses stay in the default secondary-text colour so
+        /// only the security digit draws attention.
+        /// </summary>
+        private static void UpdateLocationText(TextBlock textBlock, Character character)
+        {
+            var system = character.LastKnownSolarSystem;
+            var station = character.LastKnownStation;
+
+            textBlock.Inlines?.Clear();
+
+            if (system == null)
+            {
+                textBlock.Text = "Unknown location";
+                ToolTip.SetTip(textBlock, null);
+                return;
+            }
+
+            // Two-run label: neutral system name + colored security level.
+            // Setting Inlines auto-clears Text, so we build purely from Runs.
+            string prefix = station != null ? "⚓ " : string.Empty; // ⚓ = docked
+            var inlines = textBlock.Inlines!;
+            inlines.Add(new Run($"{prefix}{system.Name} "));
+            inlines.Add(new Run($"({system.SecurityLevel:N1})")
+            {
+                Foreground = SecurityStatusBrush(system.SecurityLevel)
+            });
+
+            // Full location tooltip: docked station on its own line + full system path.
+            string tip = character.GetLastKnownLocationText();
+            string docked = character.GetLastKnownDockedText();
+            if (!string.IsNullOrEmpty(docked))
+                tip = $"Docked at {docked}\n{tip}";
+            ToolTip.SetTip(textBlock, tip);
+        }
+
+        // EVE Online's security-status colour bands, matching the in-game
+        // overview: 1.0-0.8 blue, 0.7-0.6 green, 0.5 yellow, 0.4 orange,
+        // 0.3-0.1 red, 0.0 and lower purple.
+        private static readonly (double Threshold, string Hex)[] EveSecurityPalette =
+        {
+            (0.8, "#2FEFEF"),  // 1.0 - 0.8 → blue
+            (0.6, "#00EF47"),  // 0.7 - 0.6 → green
+            (0.5, "#EFEF00"),  // 0.5       → yellow
+            (0.4, "#F06000"),  // 0.4       → orange
+            (0.1, "#F00000"),  // 0.3 - 0.1 → red
+            // Anything below 0.1 (i.e. 0.0 or negative) falls through to purple.
+        };
+
+        private static readonly IBrush NullSecBrush = new SolidColorBrush(Color.Parse("#B040FF"));
+
+        private static IBrush SecurityStatusBrush(double sec)
+        {
+            // Match EVE's overview: round to nearest 0.1, then bucket into bands.
+            double rounded = Math.Round(sec, 1, MidpointRounding.AwayFromZero);
+            foreach (var (threshold, hex) in EveSecurityPalette)
+            {
+                if (rounded >= threshold)
+                    return new SolidColorBrush(Color.Parse(hex));
+            }
+            return NullSecBrush;
         }
 
         private void UpdateEsiStatus(Button card, Character character)

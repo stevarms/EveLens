@@ -83,8 +83,9 @@ namespace EveLens.Avalonia.Views.Dialogs
 
             foreach (var character in allChars)
             {
-                var group = groups.FirstOrDefault(g => g.CharacterGuids.Contains(character.Guid));
-                CharacterListPanel.Children.Add(BuildCharacterRow(character, group));
+                // Characters can now be in multiple groups; pass every match.
+                var memberships = groups.Where(g => g.CharacterGuids.Contains(character.Guid)).ToList();
+                CharacterListPanel.Children.Add(BuildCharacterRow(character, memberships));
             }
 
             // Load portraits after building
@@ -92,7 +93,7 @@ namespace EveLens.Avalonia.Views.Dialogs
                 DispatcherPriority.Background);
         }
 
-        private Border BuildCharacterRow(Character character, CharacterGroupSettings? currentGroup)
+        private Border BuildCharacterRow(Character character, List<CharacterGroupSettings> currentGroups)
         {
             var row = new Border
             {
@@ -136,7 +137,7 @@ namespace EveLens.Avalonia.Views.Dialogs
             Grid.SetColumn(nameText, 1);
             grid.Children.Add(nameText);
 
-            // Tag area (right side)
+            // Tag area (right side) \u2014 one chip per group the character is in.
             var tagPanel = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -144,16 +145,14 @@ namespace EveLens.Avalonia.Views.Dialogs
                 Spacing = 4
             };
 
-            if (currentGroup != null)
-            {
-                tagPanel.Children.Add(BuildGroupTag(currentGroup, character));
-            }
+            foreach (var group in currentGroups)
+                tagPanel.Children.Add(BuildGroupTag(group, character));
 
-            // "+ Add" / "+ Assign" button
+            // "+ Add" always visible \u2014 characters can be in multiple groups now.
             var addBtn = new Button
             {
-                Content = currentGroup == null ? "+ Assign" : "\u21C4",
-                FontSize = currentGroup == null ? 10 : 11,
+                Content = currentGroups.Count == 0 ? "+ Assign" : "+",
+                FontSize = currentGroups.Count == 0 ? 10 : 12,
                 Padding = new Thickness(6, 2),
                 CornerRadius = new CornerRadius(10),
                 Background = Brushes.Transparent,
@@ -162,7 +161,7 @@ namespace EveLens.Avalonia.Views.Dialogs
                 BorderBrush = GetBrush("EveTextDisabledBrush"),
                 Cursor = new Cursor(StandardCursorType.Hand),
                 Tag = character,
-                [ToolTip.TipProperty] = currentGroup == null ? "Assign to group" : "Change group",
+                [ToolTip.TipProperty] = "Add to groups (characters can be in multiple)",
                 MinWidth = 0, MinHeight = 0
             };
             addBtn.Click += OnAddTagClick;
@@ -239,59 +238,36 @@ namespace EveLens.Avalonia.Views.Dialogs
                 if (sender is not Button btn || btn.Tag is not Character character) return;
 
                 var groups = Settings.CharacterGroups;
-                if (groups.Count == 0) return;
+                if (groups.Count == 0)
+                {
+                    // No groups exist yet — go straight to the new-group flow.
+                    _ = CreateNewGroup();
+                    return;
+                }
 
-                var currentGroup = groups.FirstOrDefault(g => g.CharacterGuids.Contains(character.Guid));
-
-                // Build a flyout with radio buttons (single group only)
+                // Multi-select flyout — each row is a checkbox toggling that group
+                // membership independently. Characters may belong to any number of groups.
                 var flyout = new Flyout { Placement = PlacementMode.BottomEdgeAlignedRight };
-                var panel = new StackPanel { Spacing = 2, MinWidth = 160 };
+                var panel = new StackPanel { Spacing = 2, MinWidth = 200 };
 
-                // Header
                 panel.Children.Add(new TextBlock
                 {
-                    Text = "Assign to one group:",
+                    Text = "Toggle group membership:",
                     FontSize = FontScaleService.Small,
                     Foreground = GetBrush("EveTextDisabledBrush"),
                     Margin = new Thickness(4, 2, 0, 4)
                 });
 
-                // "No group" radio
-                var noneRadio = new RadioButton
-                {
-                    GroupName = "GroupPicker",
-                    IsChecked = currentGroup == null,
-                    Padding = new Thickness(4, 2),
-                    Content = new TextBlock
-                    {
-                        Text = "No group",
-                        FontSize = FontScaleService.Body,
-                        Foreground = GetBrush("EveTextSecondaryBrush")
-                    }
-                };
-                noneRadio.IsCheckedChanged += (_, _) =>
-                {
-                    if (noneRadio.IsChecked == true)
-                    {
-                        flyout.Hide();
-                        AssignCharacterToGroup(character, null);
-                    }
-                };
-                panel.Children.Add(noneRadio);
-
-                panel.Children.Add(new Separator { Margin = new Thickness(0, 2) });
-
                 foreach (var group in groups)
                 {
                     int colorIndex = groups.IndexOf(group) % TagColors.Length;
                     var tagColor = Color.Parse(TagColors[colorIndex]);
-                    bool isCurrent = group == currentGroup;
-
+                    bool isMember = group.CharacterGuids.Contains(character.Guid);
                     var capturedGroup = group;
-                    var radio = new RadioButton
+
+                    var check = new CheckBox
                     {
-                        GroupName = "GroupPicker",
-                        IsChecked = isCurrent,
+                        IsChecked = isMember,
                         Padding = new Thickness(4, 2),
                         Content = new TextBlock
                         {
@@ -300,18 +276,13 @@ namespace EveLens.Avalonia.Views.Dialogs
                             Foreground = new SolidColorBrush(tagColor)
                         }
                     };
-                    radio.IsCheckedChanged += (_, _) =>
+                    check.IsCheckedChanged += (_, _) =>
                     {
-                        if (radio.IsChecked == true)
-                        {
-                            flyout.Hide();
-                            AssignCharacterToGroup(character, capturedGroup);
-                        }
+                        SetCharacterGroupMembership(character, capturedGroup, check.IsChecked == true);
                     };
-                    panel.Children.Add(radio);
+                    panel.Children.Add(check);
                 }
 
-                // "New Group..." option
                 panel.Children.Add(new Separator { Margin = new Thickness(0, 2) });
                 var newGroupBtn = new Button
                 {
@@ -341,17 +312,22 @@ namespace EveLens.Avalonia.Views.Dialogs
             }
         }
 
-        private void AssignCharacterToGroup(Character character, CharacterGroupSettings? targetGroup)
+        /// <summary>
+        /// Adds or removes the character from exactly one group. Other group
+        /// memberships are untouched — this is the additive operation that
+        /// supports multi-group membership.
+        /// </summary>
+        private void SetCharacterGroupMembership(Character character, CharacterGroupSettings group, bool isMember)
         {
             try
             {
-                // Remove from all groups first (single-group only)
-                foreach (var g in Settings.CharacterGroups)
-                    g.CharacterGuids.Remove(character.Guid);
-
-                // Add to target if specified
-                if (targetGroup != null)
-                    targetGroup.CharacterGuids.Add(character.Guid);
+                bool contains = group.CharacterGuids.Contains(character.Guid);
+                if (isMember && !contains)
+                    group.CharacterGuids.Add(character.Guid);
+                else if (!isMember && contains)
+                    group.CharacterGuids.Remove(character.Guid);
+                else
+                    return;
 
                 Settings.Save();
                 NotifyGroupsChanged();
@@ -359,7 +335,7 @@ namespace EveLens.Avalonia.Views.Dialogs
             }
             catch (Exception ex)
             {
-                Debug.WriteLine($"Error assigning character to group: {ex}");
+                Debug.WriteLine($"Error toggling group membership: {ex}");
             }
         }
 
