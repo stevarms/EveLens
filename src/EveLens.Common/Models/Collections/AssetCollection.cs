@@ -59,8 +59,11 @@ namespace EveLens.Common.Models.Collections
                 }
                 if (levels > 0)
                 {
-                    // If it succeeded at least once, put root location ID as the location
-                    asset.Container = root.Item.Name;
+                    // If it succeeded at least once, put root location ID as the location.
+                    // Item can be null when the container's TypeID is missing from the SDE
+                    // (removed/renamed types across SDE updates) — fall back to a placeholder
+                    // rather than crashing the whole cache restore path.
+                    asset.Container = root.Item?.Name ?? string.Empty;
                     asset.LocationID = root.LocationID;
                 }
                 asset.UpdateLocation();
