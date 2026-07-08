@@ -66,6 +66,9 @@
                 <TabItem x:Name="TabIndustry" Header="Industry" FontSize="{DynamicResource EveFontBody}">
                     <local:CharacterIndustryJobsView />
                 </TabItem>
+                <TabItem x:Name="TabPlanetary" Header="PI" FontSize="{DynamicResource EveFontBody}">
+                    <local:CharacterPlanetaryView />
+                </TabItem>
                 <TabItem x:Name="TabJournal" Header="Journal" FontSize="{DynamicResource EveFontBody}">
                     <local:CharacterWalletJournalView />
                 </TabItem>

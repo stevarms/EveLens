@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **PI tab on the character monitor** -- Planetary Interaction view is now reachable from the character tab strip (next to Industry). Colonies are shown as expandable cards ordered worst-first, each with a status dot matching the overview indicator and two sections answering the questions that actually matter: are the extractors running or expired, how long until they expire, and how full is each storage silo.
+- **ESI endpoint defaults** -- Settings > ESI now has a "Default Enabled Endpoints" section. Check the endpoints you always want on (Assets, PI, Contracts, etc.) and they'll be enabled automatically for every new character you add. An "Apply defaults to all characters now" button flips them on for characters you've already imported -- one click to fix N characters instead of gear-menu-toggling each. Scope grants remain per-character.
+- **Planetary status on overview card** -- Each character card now shows a second status dot below the training-queue dot summarising PI health at the colony level: red when a colony has any idle extractor, yellow when a colony has an extractor within 6h of expiry or a storage/launchpad at 95%+ capacity, green when all colonies are running healthy. Counts colonies (planets), not pins. Click to jump straight to that character's Planetary tab. Hidden for characters with no PI setup.
+
+### Changed
+
+- **Overview card indicators jump to the right sub-tab** -- Clicking the queue-status dot now opens the Queue tab; clicking the planetary dot opens the Planetary tab (previously both just switched to the character without changing sub-tab).
+
 ## [1.3.0] - 2026-05-10
 
 ### Added

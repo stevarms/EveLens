@@ -422,10 +422,23 @@ namespace EveLens.Avalonia.Views
 
         /// <summary>
         /// Public navigation entry point — called from overview card clicks.
+        /// Optionally switches to a named sub-tab (e.g. "TabQueue", "TabPlanetary")
+        /// inside the character monitor's TabControl.
         /// </summary>
-        public void NavigateToCharacter(Character character)
+        public void NavigateToCharacter(Character character, string? subTabName = null)
         {
             SelectCharacter(character);
+
+            if (string.IsNullOrEmpty(subTabName))
+                return;
+
+            if (MainContent.Content is CharacterMonitor.CharacterMonitorView monitorView)
+            {
+                var tabs = monitorView.FindControl<TabControl>("SubTabs");
+                var target = monitorView.FindControl<TabItem>(subTabName);
+                if (tabs != null && target != null)
+                    tabs.SelectedItem = target;
+            }
         }
 
         private void RebuildCharacterStrip()

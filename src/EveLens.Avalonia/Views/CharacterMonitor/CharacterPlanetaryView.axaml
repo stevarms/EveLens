@@ -1,6 +1,14 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="using:EveLens.Avalonia.Converters"
              x:Class="EveLens.Avalonia.Views.CharacterMonitor.CharacterPlanetaryView">
+
+    <UserControl.Resources>
+        <conv:PlanetaryStatusColorConverter x:Key="PlanetaryStatusColor" />
+        <conv:ExtractorStatusColorConverter x:Key="ExtractorStatusColor" />
+        <conv:StorageFullColorConverter x:Key="StorageFullColor" />
+        <conv:PlanetTypeBackgroundConverter x:Key="PlanetTypeBackground" />
+    </UserControl.Resources>
 
     <Panel>
         <!-- Enable prompt shown when endpoint is not yet activated -->
@@ -25,68 +33,167 @@
 
         <Border x:Name="ScopePrompt" IsVisible="False" Padding="20">
             <StackPanel Spacing="8" HorizontalAlignment="Center" VerticalAlignment="Center">
-                <TextBlock x:Name="ScopeTitle" Text="ESI scope not authorized" FontSize="{DynamicResource EveFontTitle}" FontWeight="SemiBold"
-                           Foreground="{DynamicResource EveTextSecondaryBrush}" HorizontalAlignment="Center" />
-                <TextBlock x:Name="ScopeSubtext" TextWrapping="Wrap" TextAlignment="Center" FontSize="{DynamicResource EveFontBody}"
-                           Foreground="{DynamicResource EveTextDisabledBrush}" HorizontalAlignment="Center"
+                <TextBlock x:Name="ScopeTitle" Text="ESI scope not authorized"
+                           FontSize="{DynamicResource EveFontTitle}" FontWeight="SemiBold"
+                           Foreground="{DynamicResource EveTextSecondaryBrush}"
+                           HorizontalAlignment="Center" />
+                <TextBlock x:Name="ScopeSubtext" TextWrapping="Wrap" TextAlignment="Center"
+                           FontSize="{DynamicResource EveFontBody}"
+                           Foreground="{DynamicResource EveTextDisabledBrush}"
+                           HorizontalAlignment="Center"
                            Text="This character was authenticated without the required scope.&#x0a;Re-authenticate from File → Manage Characters to enable this feature." />
             </StackPanel>
         </Border>
 
         <DockPanel x:Name="DataContent">
-        <!-- Filter bar -->
-        <Border DockPanel.Dock="Top" Padding="8,4"
-                Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
-            <DockPanel>
-                <TextBlock x:Name="FilterLabel" Text="Filter:" VerticalAlignment="Center" Margin="0,0,8,0" />
-                <TextBox x:Name="FilterBox"
-                         Text="{Binding TextFilter, Mode=TwoWay}"
-                         Watermark="Search planetary..."
-                         MinWidth="200" />
-            </DockPanel>
-        </Border>
+            <TextBlock x:Name="EmptyState" DockPanel.Dock="Top"
+                       Text="No planetary colonies found for this character."
+                       IsVisible="False"
+                       Padding="20"
+                       FontSize="{DynamicResource EveFontBody}"
+                       Foreground="{StaticResource EveTextDisabledBrush}"
+                       HorizontalAlignment="Center" />
 
-        <!-- Status bar -->
-        <Border DockPanel.Dock="Bottom" Padding="8,4"
-                Background="{DynamicResource SystemControlBackgroundChromeMediumBrush}">
-            <TextBlock>
-                <TextBlock.Text>
-                    <MultiBinding StringFormat="Items: {0}">
-                        <Binding Path="TotalItemCount" />
-                    </MultiBinding>
-                </TextBlock.Text>
-            </TextBlock>
-        </Border>
+            <ScrollViewer HorizontalScrollBarVisibility="Disabled"
+                          VerticalScrollBarVisibility="Auto">
+                <ItemsControl x:Name="ColoniesList" HorizontalAlignment="Stretch">
+                    <ItemsControl.Styles>
+                        <Style Selector="ItemsControl > ContentPresenter">
+                            <Setter Property="HorizontalAlignment" Value="Stretch" />
+                        </Style>
+                    </ItemsControl.Styles>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <!-- Colony card: planet-type tint as background, left accent stripe matches severity dot. -->
+                            <Border Margin="6,4"
+                                    CornerRadius="6"
+                                    BorderThickness="1"
+                                    BorderBrush="{StaticResource EveBorderBrush}"
+                                    Background="{Binding PlanetTypeName, Converter={StaticResource PlanetTypeBackground}}"
+                                    HorizontalAlignment="Stretch">
+                                <Grid ColumnDefinitions="4,*">
+                                    <!-- Severity accent stripe on the left edge -->
+                                    <Border Grid.Column="0"
+                                            Background="{Binding Severity, Converter={StaticResource PlanetaryStatusColor}}"
+                                            CornerRadius="2,0,0,2" />
 
-        <!-- Data grid -->
-        <DataGrid x:Name="ItemsGrid"
-                  ItemsSource="{Binding Items}"
-                  AutoGenerateColumns="False"
-                  IsReadOnly="True"
-                  CanUserReorderColumns="True"
-                  CanUserResizeColumns="True"
-                  CanUserSortColumns="True"
-                  GridLinesVisibility="Horizontal"
-                  BorderThickness="0">
-            <DataGrid.ContextMenu>
-                <ContextMenu>
-                    <MenuItem Header="Copy Planet" />
-                    <MenuItem Header="Copy Solar System" />
-                    <Separator />
-                    <MenuItem Header="Export to CSV..." />
-                </ContextMenu>
-            </DataGrid.ContextMenu>
-            <DataGrid.Columns>
-                <DataGridTextColumn Header="Planet" Binding="{Binding Colony.PlanetName}" Width="150" />
-                <DataGridTextColumn Header="Planet Type" Binding="{Binding Colony.PlanetTypeName}" Width="100" />
-                <DataGridTextColumn Header="Pin Type" Binding="{Binding TypeName}" Width="200" />
-                <DataGridTextColumn Header="Content" Binding="{Binding ContentTypeName}" Width="150" />
-                <DataGridTextColumn Header="Quantity" Binding="{Binding ContentQuantity}" Width="80" />
-                <DataGridTextColumn Header="State" Binding="{Binding State}" Width="80" />
-                <DataGridTextColumn Header="Expiry" Binding="{Binding ExpiryTime, StringFormat=\{0:yyyy-MM-dd HH:mm\}}" Width="140" />
-                <DataGridTextColumn Header="Solar System" Binding="{Binding Colony.SolarSystem.Name}" Width="120" />
-            </DataGrid.Columns>
-        </DataGrid>
+                                    <StackPanel Grid.Column="1" Margin="12,10,12,10" Spacing="8">
+                                        <!-- Header row: dot + planet name/type/system + status label -->
+                                        <Grid ColumnDefinitions="Auto,*,Auto">
+                                            <Ellipse Grid.Column="0"
+                                                     Width="10" Height="10"
+                                                     Margin="0,0,10,0"
+                                                     VerticalAlignment="Center"
+                                                     Fill="{Binding Severity, Converter={StaticResource PlanetaryStatusColor}}" />
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding Header}"
+                                                       FontSize="{DynamicResource EveFontSubheading}"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource EveAccentPrimaryBrush}"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+                                            <TextBlock Grid.Column="2"
+                                                       Text="{Binding StatusLabel}"
+                                                       FontSize="{DynamicResource EveFontBody}"
+                                                       VerticalAlignment="Center"
+                                                       Margin="10,0,0,0"
+                                                       Foreground="{Binding Severity, Converter={StaticResource PlanetaryStatusColor}}" />
+                                        </Grid>
+
+                                        <!-- Extractors section -->
+                                        <StackPanel Spacing="2"
+                                                    IsVisible="{Binding Extractors.Count}">
+                                            <TextBlock Text="Extractors"
+                                                       FontSize="{DynamicResource EveFontSmall}"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource EveTextSecondaryBrush}"
+                                                       Margin="0,0,0,2" />
+                                            <ItemsControl ItemsSource="{Binding Extractors}"
+                                                          HorizontalAlignment="Stretch">
+                                                <ItemsControl.Styles>
+                                                    <Style Selector="ItemsControl > ContentPresenter">
+                                                        <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                                    </Style>
+                                                </ItemsControl.Styles>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid ColumnDefinitions="1.2*,1.8*,Auto"
+                                                              Margin="0,2"
+                                                              HorizontalAlignment="Stretch">
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{Binding ProductName}"
+                                                                       FontSize="{DynamicResource EveFontBody}"
+                                                                       Foreground="{StaticResource EveTextPrimaryBrush}"
+                                                                       TextTrimming="CharacterEllipsis"
+                                                                       VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="1"
+                                                                       Text="{Binding StatusText}"
+                                                                       FontSize="{DynamicResource EveFontBody}"
+                                                                       Foreground="{Binding ., Converter={StaticResource ExtractorStatusColor}}"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="10,0,0,0" />
+                                                            <TextBlock Grid.Column="2"
+                                                                       Text="{Binding CycleText}"
+                                                                       FontSize="{DynamicResource EveFontSmall}"
+                                                                       Foreground="{StaticResource EveTextDisabledBrush}"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="10,0,4,0" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+
+                                        <!-- Storage section -->
+                                        <StackPanel Spacing="2"
+                                                    IsVisible="{Binding Storage.Count}">
+                                            <TextBlock Text="Storage"
+                                                       FontSize="{DynamicResource EveFontSmall}"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{StaticResource EveTextSecondaryBrush}"
+                                                       Margin="0,4,0,2" />
+                                            <ItemsControl ItemsSource="{Binding Storage}"
+                                                          HorizontalAlignment="Stretch">
+                                                <ItemsControl.Styles>
+                                                    <Style Selector="ItemsControl > ContentPresenter">
+                                                        <Setter Property="HorizontalAlignment" Value="Stretch" />
+                                                    </Style>
+                                                </ItemsControl.Styles>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Grid ColumnDefinitions="1.2*,1.8*,Auto"
+                                                              Margin="0,2"
+                                                              HorizontalAlignment="Stretch">
+                                                            <TextBlock Grid.Column="0"
+                                                                       Text="{Binding PinTypeName}"
+                                                                       FontSize="{DynamicResource EveFontBody}"
+                                                                       Foreground="{StaticResource EveTextPrimaryBrush}"
+                                                                       VerticalAlignment="Center" />
+                                                            <TextBlock Grid.Column="1"
+                                                                       Text="{Binding ContentText}"
+                                                                       FontSize="{DynamicResource EveFontBody}"
+                                                                       Foreground="{StaticResource EveTextSecondaryBrush}"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="10,0,0,0"
+                                                                       TextTrimming="CharacterEllipsis" />
+                                                            <TextBlock Grid.Column="2"
+                                                                       Text="{Binding VolumeText}"
+                                                                       FontSize="{DynamicResource EveFontSmall}"
+                                                                       Foreground="{Binding IsFull, Converter={StaticResource StorageFullColor}}"
+                                                                       VerticalAlignment="Center"
+                                                                       Margin="10,0,4,0" />
+                                                        </Grid>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
         </DockPanel>
     </Panel>
 </UserControl>

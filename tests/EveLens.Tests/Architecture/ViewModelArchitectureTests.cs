@@ -379,6 +379,11 @@ namespace EveLens.Tests.Architecture
                 "PlanEntryDetailViewModel",
                 // SkillBrowserViewModel replaced by SkillOverlayViewModel in CharacterSkillsView
                 "SkillBrowserViewModel",
+                // PlanetaryListViewModel replaced by PlanetaryOverviewViewModel in CharacterPlanetaryView.
+                // Left in place because PlanetaryColumn/PlanetaryGrouping enums it references are
+                // persisted in user settings (see CharacterUISettings.PlanetaryGroupBy). A schema
+                // migration is needed before deletion.
+                "PlanetaryListViewModel",
             };
 
             var vmTypes = GetAllViewModelTypes().ToList();

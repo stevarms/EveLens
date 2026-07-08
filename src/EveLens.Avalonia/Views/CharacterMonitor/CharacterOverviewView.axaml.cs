@@ -43,6 +43,8 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
         private IDisposable? _privacyModeSub;
         private IDisposable? _settingsChangedSub;
         private IDisposable? _fontScaleSub;
+        private IDisposable? _planetaryLayoutSub;
+        private IDisposable? _planetaryColoniesSub;
 
         // Debug: when true, cards cycle through all queue health states for visual testing
         private bool _debugQueueTints;
@@ -92,6 +94,12 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             _fontScaleSub ??= AppServices.EventAggregator?.Subscribe<Common.Events.FontScaleChangedEvent>(
                 _ => Dispatcher.UIThread.Post(LoadData));
 
+            _planetaryLayoutSub ??= AppServices.EventAggregator?.Subscribe<Common.Events.CharacterPlanetaryLayoutUpdatedEvent>(
+                evt => Dispatcher.UIThread.Post(() => OnPlanetaryUpdated(evt.Character)));
+
+            _planetaryColoniesSub ??= AppServices.EventAggregator?.Subscribe<Common.Events.CharacterPlanetaryColoniesUpdatedEvent>(
+                evt => Dispatcher.UIThread.Post(() => OnPlanetaryUpdated(evt.Character)));
+
             LoadData();
         }
 
@@ -113,6 +121,10 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             _settingsChangedSub = null;
             _fontScaleSub?.Dispose();
             _fontScaleSub = null;
+            _planetaryLayoutSub?.Dispose();
+            _planetaryLayoutSub = null;
+            _planetaryColoniesSub?.Dispose();
+            _planetaryColoniesSub = null;
 
             base.OnDetachedFromVisualTree(e);
         }
@@ -660,14 +672,55 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 {
                     e.Handled = true;
                     var mainWindow = this.FindAncestorOfType<MainWindow>();
-                    if (mainWindow != null)
-                    {
-                        mainWindow.NavigateToCharacter(capturedChar);
-                        // TODO: auto-switch to Queue sub-tab
-                    }
+                    mainWindow?.NavigateToCharacter(capturedChar, "TabQueue");
                 };
 
                 cardContent.Children.Add(statusPanel);
+            }
+
+            // Planetary extractor status dot — stacks below the queue dot.
+            var (planetaryBrush, planetaryLabel) = GetPlanetaryStatusDot(character);
+            if (planetaryBrush != null)
+            {
+                var planetaryPanel = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 4,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 26, 10, 0),
+                    Cursor = new global::Avalonia.Input.Cursor(global::Avalonia.Input.StandardCursorType.Hand),
+                    Tag = "PlanetaryStatusPanel",
+                };
+
+                planetaryPanel.Children.Add(new Ellipse
+                {
+                    Width = 8, Height = 8,
+                    Fill = planetaryBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Tag = "PlanetaryDot",
+                });
+
+                planetaryPanel.Children.Add(new TextBlock
+                {
+                    Text = planetaryLabel,
+                    FontSize = FontScaleService.Caption,
+                    Foreground = planetaryBrush,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Tag = "PlanetaryLabel",
+                });
+
+                ToolTip.SetTip(planetaryPanel, $"Planetary: {planetaryLabel}\nClick to open Planetary tab");
+
+                var capturedPlanetaryChar = character;
+                planetaryPanel.PointerPressed += (_, e) =>
+                {
+                    e.Handled = true;
+                    var mainWindow = this.FindAncestorOfType<MainWindow>();
+                    mainWindow?.NavigateToCharacter(capturedPlanetaryChar, "TabPlanetary");
+                };
+
+                cardContent.Children.Add(planetaryPanel);
             }
 
             var cardBorder = new Border
@@ -847,6 +900,53 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             }
         }
 
+        private void OnPlanetaryUpdated(Character character)
+        {
+            if (character == null) return;
+
+            try
+            {
+                var card = FindCardByCharacterId(character.CharacterID);
+                if (card == null) return;
+
+                var (brush, label) = GetPlanetaryStatusDot(character);
+                var panel = FindTaggedDescendant<StackPanel>(card, "PlanetaryStatusPanel");
+
+                if (panel != null)
+                {
+                    if (brush == null)
+                    {
+                        // Character no longer has surfaceable planetary state — hide.
+                        panel.IsVisible = false;
+                        return;
+                    }
+
+                    panel.IsVisible = true;
+                    var dot = FindTaggedDescendant<Ellipse>(card, "PlanetaryDot");
+                    if (dot != null) dot.Fill = brush;
+
+                    var labelBlock = FindTaggedDescendant<TextBlock>(card, "PlanetaryLabel");
+                    if (labelBlock != null)
+                    {
+                        labelBlock.Text = label;
+                        labelBlock.Foreground = brush;
+                    }
+
+                    ToolTip.SetTip(panel, $"Planetary: {label}\nClick to open Planetary tab");
+                }
+                else if (brush != null)
+                {
+                    // First-time planetary data for a card that was built before
+                    // any pins were loaded — rebuild the panel via a full refresh.
+                    LoadData();
+                }
+            }
+            catch (Exception ex)
+            {
+                System.Diagnostics.Debug.WriteLine($"Overview planetary update error: {ex}");
+            }
+        }
+
         private void OnSecondTick()
         {
             try
@@ -1014,6 +1114,33 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
                 return (Application.Current?.FindResource("EveWarningYellowBrush") as IBrush, $"{(int)remaining.TotalDays}d left");
 
             return (Application.Current?.FindResource("EveSuccessGreenBrush") as IBrush, $"{(int)remaining.TotalDays}d left");
+        }
+
+        /// <summary>
+        /// Returns (dotBrush, label) for planetary extractor status on the
+        /// card. Red = idle extractor(s); yellow = extractor within 6h of
+        /// expiry or storage pin at ≥95% capacity; green = extractors running.
+        /// Returns (null, "") when the character has no PI activity so the
+        /// caller renders no indicator.
+        /// </summary>
+        private static (IBrush? brush, string label) GetPlanetaryStatusDot(Character character)
+        {
+            if (character is not CCPCharacter ccp)
+                return (null, string.Empty);
+
+            var summary = PlanetaryStatusCalculator.ComputeForCharacter(ccp, DateTime.UtcNow);
+            if (!summary.HasAnyColonies)
+                return (null, string.Empty);
+
+            IBrush? brush = summary.Severity switch
+            {
+                PlanetaryStatusSeverity.Red => Application.Current?.FindResource("EveErrorRedBrush") as IBrush,
+                PlanetaryStatusSeverity.Yellow => Application.Current?.FindResource("EveWarningYellowBrush") as IBrush,
+                PlanetaryStatusSeverity.Green => Application.Current?.FindResource("EveSuccessGreenBrush") as IBrush,
+                _ => null,
+            };
+
+            return (brush, summary.Label);
         }
 
         /// <summary>

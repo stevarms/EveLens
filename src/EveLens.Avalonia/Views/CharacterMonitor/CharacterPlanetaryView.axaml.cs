@@ -6,29 +6,31 @@
 using System;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.VisualTree;
-using EveLens.Common.Models;
-using EveLens.Common.ViewModels;
-using EveLens.Common.ViewModels.Lists;
 using Avalonia.Interactivity;
-using EveLens.Common.Constants;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using EveLens.Common.Enumerations.CCPAPI;
 using EveLens.Common.Events;
+using EveLens.Common.Models;
 using EveLens.Common.Services;
+using EveLens.Common.ViewModels;
+using EveLens.Common.ViewModels.Planetary;
 
 namespace EveLens.Avalonia.Views.CharacterMonitor
 {
     public partial class CharacterPlanetaryView : UserControl
     {
-        private IDisposable? _dataUpdatedSub;
+        private IDisposable? _coloniesUpdatedSub;
+        private IDisposable? _layoutUpdatedSub;
         private long _characterId;
-        private PlanetaryListViewModel? _viewModel;
+        private PlanetaryOverviewViewModel? _viewModel;
 
         public CharacterPlanetaryView()
         {
             InitializeComponent();
             LocalizeUI();
         }
+
         private void LocalizeUI()
         {
             EnableTitle.Text = Loc.Get("ListView.EnablePlanetary");
@@ -36,14 +38,17 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             EnableBtn.Content = Loc.Get("ListView.EnablePlanetaryBtn");
             ScopeTitle.Text = Loc.Get("ListView.ScopeNotAuthorized");
             ScopeSubtext.Text = Loc.Get("ListView.ScopeNotAuthorizedDesc");
-            FilterLabel.Text = Loc.Get("ListView.Filter");
         }
-
 
         protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
         {
             base.OnAttachedToVisualTree(e);
-            _dataUpdatedSub ??= AppServices.EventAggregator?.Subscribe<CharacterPlanetaryColoniesUpdatedEvent>(OnDataUpdated);
+
+            _coloniesUpdatedSub ??= AppServices.EventAggregator?.Subscribe<CharacterPlanetaryColoniesUpdatedEvent>(
+                evt => Dispatcher.UIThread.Post(() => OnDataUpdated(evt.Character)));
+            _layoutUpdatedSub ??= AppServices.EventAggregator?.Subscribe<CharacterPlanetaryLayoutUpdatedEvent>(
+                evt => Dispatcher.UIThread.Post(() => OnDataUpdated(evt.Character)));
+
             LoadData();
         }
 
@@ -68,44 +73,48 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
 
             _characterId = character.CharacterID;
 
-            // Check if on-demand endpoint is enabled
             var parentView = this.FindAncestorOfType<CharacterMonitorView>();
             var oc = parentView?.DataContext as ObservableCharacter;
-            var prompt = this.FindControl<Border>("EnablePrompt");
-            var scopePrompt = this.FindControl<Border>("ScopePrompt");
-            var content = this.FindControl<DockPanel>("DataContent");
             if (oc != null && !oc.IsEndpointEnabled(ESIAPICharacterMethods.PlanetaryColonies))
             {
-                if (prompt != null) prompt.IsVisible = true;
-                if (content != null) content.IsVisible = false;
+                EnablePrompt.IsVisible = true;
+                ScopePrompt.IsVisible = false;
+                DataContent.IsVisible = false;
                 return;
             }
-            if (prompt != null) prompt.IsVisible = false;
+            EnablePrompt.IsVisible = false;
 
             if (oc != null && !oc.HasScopeFor(ESIAPICharacterMethods.PlanetaryColonies))
             {
-                if (scopePrompt != null) scopePrompt.IsVisible = true;
-                if (content != null) content.IsVisible = false;
+                ScopePrompt.IsVisible = true;
+                DataContent.IsVisible = false;
                 return;
             }
-            if (scopePrompt != null) scopePrompt.IsVisible = false;
-            if (content != null) content.IsVisible = true;
+            ScopePrompt.IsVisible = false;
+            DataContent.IsVisible = true;
 
-            _viewModel ??= new PlanetaryListViewModel();
+            _viewModel ??= new PlanetaryOverviewViewModel();
             if (_viewModel.Character != character)
                 _viewModel.Character = character;
             else
-                _viewModel.ForceRefresh();
+                _viewModel.Refresh();
+
+            ColoniesList.ItemsSource = _viewModel.Colonies;
             DataContext = _viewModel;
+
+            EmptyState.IsVisible = _viewModel.Colonies.Count == 0;
         }
 
         protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
         {
-            base.OnDetachedFromVisualTree(e);
-            _dataUpdatedSub?.Dispose();
-            _dataUpdatedSub = null;
+            _coloniesUpdatedSub?.Dispose();
+            _coloniesUpdatedSub = null;
+            _layoutUpdatedSub?.Dispose();
+            _layoutUpdatedSub = null;
             _viewModel?.Dispose();
             _viewModel = null;
+
+            base.OnDetachedFromVisualTree(e);
         }
 
         private void OnEnableEndpoint(object? sender, RoutedEventArgs e)
@@ -116,10 +125,16 @@ namespace EveLens.Avalonia.Views.CharacterMonitor
             LoadData();
         }
 
-        private void OnDataUpdated(CharacterPlanetaryColoniesUpdatedEvent evt)
+        private void OnDataUpdated(Character? character)
         {
-            if (evt.Character?.CharacterID == _characterId)
-                global::Avalonia.Threading.Dispatcher.UIThread.Post(LoadData);
+            if (character?.CharacterID != _characterId) return;
+
+            if (_viewModel != null)
+            {
+                _viewModel.Refresh();
+                ColoniesList.ItemsSource = _viewModel.Colonies;
+                EmptyState.IsVisible = _viewModel.Colonies.Count == 0;
+            }
         }
     }
 }
