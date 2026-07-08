@@ -83,6 +83,11 @@ namespace EveLens.Tests.Helpers
             settings.EsiCustomScopes.Add("esi-skills.read_skills.v1");
             settings.EsiCustomScopes.Add("esi-wallet.read_character_wallet.v1");
 
+            // ESI endpoint defaults — verifies the DefaultEnabledEndpoints
+            // collection survives the JSON decompose/load round-trip.
+            settings.DefaultEnabledEndpoints.Add("PlanetaryColonies");
+            settings.DefaultEnabledEndpoints.Add("AssetList");
+
             // Character groups
             var group = new CharacterGroupSettings { Name = "Main Characters" };
 
@@ -224,6 +229,7 @@ namespace EveLens.Tests.Helpers
             config.SSOClientID.Should().Be("test-sso-id");
             config.EsiScopePreset.Should().Be("Custom");
             config.EsiCustomScopes.Should().HaveCount(2);
+            config.DefaultEnabledEndpoints.Should().BeEquivalentTo(new[] { "PlanetaryColonies", "AssetList" });
             config.CharacterGroups.Should().HaveCount(1);
             config.CharacterGroups![0].Name.Should().Be("Main Characters");
             config.CharacterGroups[0].CharacterGuids.Should().HaveCount(2);
@@ -359,6 +365,7 @@ namespace EveLens.Tests.Helpers
             loaded.ForkId.Should().Be("aliacollins");
             loaded.EsiScopePreset.Should().Be("Custom");
             loaded.EsiCustomScopes.Should().HaveCount(2);
+            loaded.DefaultEnabledEndpoints.Should().BeEquivalentTo(new[] { "PlanetaryColonies", "AssetList" });
             loaded.CharacterGroups.Should().HaveCount(1);
 
             // Verify character data fidelity

@@ -25,6 +25,7 @@ namespace EveLens.Common.Serialization.Settings
         private readonly Collection<string> m_esiCustomScopes;
         private readonly Collection<CharacterGroupSettings> m_characterGroups;
         private readonly List<GlobalPlanTemplate> m_globalPlanTemplates;
+        private readonly Collection<string> m_defaultEnabledEndpoints;
 
         public SerializableSettings()
         {
@@ -35,6 +36,7 @@ namespace EveLens.Common.Serialization.Settings
             m_esiCustomScopes = new Collection<string>();
             m_characterGroups = new Collection<CharacterGroupSettings>();
             m_globalPlanTemplates = new List<GlobalPlanTemplate>();
+            m_defaultEnabledEndpoints = new Collection<string>();
             SSOClientID = string.Empty;
             SSOClientSecret = string.Empty;
             CloudStorageServiceProvider = new CloudStorageServiceProviderSettings();
@@ -142,5 +144,15 @@ namespace EveLens.Common.Serialization.Settings
         [XmlArray("globalPlanTemplates")]
         [XmlArrayItem("template")]
         public List<GlobalPlanTemplate> GlobalPlanTemplates => m_globalPlanTemplates;
+
+        /// <summary>
+        /// ESI endpoint method names (e.g. "PlanetaryColonies", "AssetList") that
+        /// should be enabled by default for every new character. Also used as
+        /// the source list for the "apply defaults to all characters" action in
+        /// the Settings window's ESI pane.
+        /// </summary>
+        [XmlArray("defaultEnabledEndpoints")]
+        [XmlArrayItem("endpoint")]
+        public Collection<string> DefaultEnabledEndpoints => m_defaultEnabledEndpoints;
     }
 }

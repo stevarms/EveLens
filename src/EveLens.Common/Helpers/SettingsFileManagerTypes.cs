@@ -45,6 +45,13 @@ namespace EveLens.Common.Helpers
         public List<string>? EsiCustomScopes { get; set; }
         public List<JsonCharacterGroupSettings>? CharacterGroups { get; set; }
 
+        /// <summary>
+        /// ESI endpoint method names to auto-enable for every new character.
+        /// Applied by CharacterFactory on character creation, and by the
+        /// "Apply to all" button in Settings > ESI.
+        /// </summary>
+        public List<string>? DefaultEnabledEndpoints { get; set; }
+
         // SSO credentials (custom overrides persisted from user settings)
         public string? SSOClientID { get; set; }
         public string? SSOClientSecret { get; set; }

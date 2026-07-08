@@ -441,6 +441,80 @@ namespace EveLens.Avalonia.Views.Dialogs
 
             UpdateEsiDescription();
             LoadCharacterScopeTable();
+            LoadDefaultEndpointSettings();
+        }
+
+        /// <summary>
+        /// Populates the "Default Enabled Endpoints" checkbox list from the
+        /// on-demand endpoints catalog. Checked state reflects the current
+        /// contents of <see cref="Settings.DefaultEnabledEndpoints"/>. Toggles
+        /// mutate that list and immediately persist via <c>Settings.Save()</c>.
+        /// </summary>
+        private void LoadDefaultEndpointSettings()
+        {
+            DefaultEndpointsList.Items.Clear();
+
+            // Alphabetise so the layout is stable — the source Dictionary has no guaranteed order.
+            var endpoints = EveLens.Common.Constants.EndpointClassification.TabToEndpoint.Values
+                .OrderBy(m => EveLens.Common.Constants.EndpointClassification.EndpointDisplayName(m),
+                    StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            foreach (var method in endpoints)
+            {
+                string methodName = method.ToString();
+                string display = EveLens.Common.Constants.EndpointClassification.EndpointDisplayName(method);
+
+                var cb = new CheckBox
+                {
+                    Content = display,
+                    Tag = methodName,
+                    IsChecked = Settings.DefaultEnabledEndpoints.Contains(methodName),
+                    MinWidth = 200,
+                    Margin = new Thickness(0, 2, 12, 2),
+                };
+                cb.IsCheckedChanged += OnDefaultEndpointToggled;
+                DefaultEndpointsList.Items.Add(cb);
+            }
+        }
+
+        private void OnDefaultEndpointToggled(object? sender, RoutedEventArgs e)
+        {
+            if (_isUpdating) return;
+            if (sender is not CheckBox cb || cb.Tag is not string methodName) return;
+
+            bool enable = cb.IsChecked == true;
+            bool present = Settings.DefaultEnabledEndpoints.Contains(methodName);
+
+            if (enable && !present)
+                Settings.DefaultEnabledEndpoints.Add(methodName);
+            else if (!enable && present)
+                Settings.DefaultEnabledEndpoints.Remove(methodName);
+            else
+                return;
+
+            Settings.Save();
+            // Clear any stale "applied to N characters" status when defaults change.
+            ApplyDefaultsStatus.Text = string.Empty;
+        }
+
+        private void OnApplyDefaultsToAllClicked(object? sender, RoutedEventArgs e)
+        {
+            try
+            {
+                int newlyEnabled = EsiEndpointDefaultsService.ApplyToAllCharacters();
+                int characterCount = AppServices.Characters?.Count() ?? 0;
+
+                ApplyDefaultsStatus.Text = newlyEnabled == 0
+                    ? $"All {characterCount} characters were already up to date."
+                    : $"Enabled {newlyEnabled} endpoint(s) across {characterCount} characters.";
+            }
+            catch (Exception ex)
+            {
+                Debug.WriteLine($"Apply defaults to all failed: {ex}");
+                ApplyDefaultsStatus.Text = "Error — see log.";
+                ApplyDefaultsStatus.Foreground = new SolidColorBrush(Color.Parse("#FFCF6679"));
+            }
         }
 
         private void LoadCharacterScopeTable()

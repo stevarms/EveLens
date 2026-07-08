@@ -116,6 +116,11 @@ namespace EveLens.Common.Services
             var services = _services ?? EveLensClientCharacterServices.Instance;
             var character = new CCPCharacter(identity, services);
 
+            // Seed the character's on-demand endpoint list from the user's
+            // global defaults (Settings > ESI). Before this, every new
+            // character required 17 individual gear-menu toggles.
+            EsiEndpointDefaultsService.SeedNewCharacter(character);
+
             var entry = new ManagedCharacterEntry(character, fromSerialized: false)
             {
                 ForceUpdateBasicFeatures = true

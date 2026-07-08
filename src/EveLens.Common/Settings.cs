@@ -178,6 +178,14 @@ namespace EveLens.Common
 
         public static IList<GlobalPlanTemplate> GlobalPlanTemplates { get; set; } = new List<GlobalPlanTemplate>();
 
+        /// <summary>
+        /// ESI endpoint method names auto-enabled for each new character on
+        /// creation (see <c>EsiEndpointDefaultsService</c>). Also used as the
+        /// source list for the "Apply defaults to all characters" action in
+        /// the Settings window's ESI pane.
+        /// </summary>
+        public static IList<string> DefaultEnabledEndpoints { get; private set; } = new List<string>();
+
         #endregion
 
 
@@ -231,6 +239,9 @@ namespace EveLens.Common
 
                 // Global plan templates
                 GlobalPlanTemplates = new List<GlobalPlanTemplate>(s_settings.GlobalPlanTemplates);
+
+                // ESI endpoint defaults for new characters
+                DefaultEnabledEndpoints = new List<string>(s_settings.DefaultEnabledEndpoints);
 
                 // Scheduler
                 Scheduler.Import(s_settings.Scheduler);

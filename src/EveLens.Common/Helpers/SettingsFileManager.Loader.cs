@@ -189,6 +189,10 @@ namespace EveLens.Common.Helpers
                 foreach (var scope in config.EsiCustomScopes ?? new List<string>())
                     settings.EsiCustomScopes.Add(scope);
 
+                // Restore ESI endpoint defaults (auto-enabled for new characters)
+                foreach (var endpoint in config.DefaultEnabledEndpoints ?? new List<string>())
+                    settings.DefaultEnabledEndpoints.Add(endpoint);
+
                 // Restore character groups
                 foreach (var group in config.CharacterGroups ?? new List<JsonCharacterGroupSettings>())
                 {

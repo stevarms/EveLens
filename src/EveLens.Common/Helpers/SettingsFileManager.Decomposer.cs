@@ -37,6 +37,7 @@ namespace EveLens.Common.Helpers
                 Compatibility = settings.Compatibility.ToString(),
                 EsiScopePreset = settings.EsiScopePreset,
                 EsiCustomScopes = settings.EsiCustomScopes.ToList(),
+                DefaultEnabledEndpoints = settings.DefaultEnabledEndpoints.ToList(),
                 CharacterGroups = settings.CharacterGroups.Select(g => new JsonCharacterGroupSettings
                 {
                     Name = g.Name,
